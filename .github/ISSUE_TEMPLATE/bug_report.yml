@@ -1,0 +1,61 @@
+name: Bug report
+description: 报告可复现的问题，帮助我们定位并修复
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请不要在此提交密码、令牌或个人文件。安全问题请通过仓库 Security 页面私下报告。
+  - type: input
+    id: version
+    attributes:
+      label: 息潮版本
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows 版本
+      options:
+        - Windows 11
+        - Windows 10
+        - Windows 10 LTSC 2021
+        - 其他（请在下方说明）
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 使用模式
+      options:
+        - dry-run 演示模式
+        - 休眠
+        - 关机
+        - 尚未开始计时
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤
+      description: 尽量提供最小、可重复的步骤；不要让他人执行真实关机。
+      placeholder: |
+        1. 打开息潮
+        2. 设置……
+        3. 点击……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 可附截图或错误文本；请先移除个人信息。
+    validations:
+      required: true

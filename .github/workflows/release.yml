@@ -1,0 +1,46 @@
+name: Attach release assets
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-attach:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build and test
+        shell: powershell
+        run: powershell.exe -NoProfile -File .\build.ps1 -Test
+
+      - name: Package portable release
+        shell: powershell
+        run: |
+          $tag = '${{ github.event.release.tag_name }}'
+          $version = $tag.TrimStart('v')
+          $stage = '.\release\package'
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item .\bin\DimTide.exe $stage
+          Copy-Item .\README.md $stage
+          Copy-Item .\LICENSE $stage
+          $zip = ".\release\DimTide-$tag-windows.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+          $files = @('.\bin\DimTide.exe', $zip)
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path $file -Leaf)"
+          }
+          [System.IO.File]::WriteAllText("$PWD\release\SHA256SUMS.txt", (($lines -join "`n") + "`n"), [System.Text.Encoding]::ASCII)
+
+      - name: Upload release assets
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.event.release.tag_name }}'
+          gh release upload $tag .\bin\DimTide.exe ".\release\DimTide-$tag-windows.zip" .\release\SHA256SUMS.txt --clobber

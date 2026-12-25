@@ -1,0 +1,18 @@
+# Build outputs
+bin/
+release/
+artifacts/
+
+# Visual Studio and IDE state
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Test and runtime logs
+*.log
+TestResults/
+
+# OS files
+Thumbs.db
+Desktop.ini

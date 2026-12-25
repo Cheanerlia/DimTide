@@ -1,0 +1,40 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build and run unit tests
+        shell: powershell
+        run: powershell.exe -NoProfile -File .\build.ps1 -Test
+
+      - name: Create checksum
+        shell: powershell
+        run: |
+          $hash = (Get-FileHash .\bin\DimTide.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          [System.IO.File]::WriteAllText("$PWD\bin\DimTide.exe.sha256", "$hash  DimTide.exe`n", [System.Text.Encoding]::ASCII)
+
+      - name: Upload portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: DimTide-windows
+          path: |
+            bin/DimTide.exe
+            bin/DimTide.exe.sha256
+            LICENSE
+            README.md
+          retention-days: 14
+          if-no-files-found: error

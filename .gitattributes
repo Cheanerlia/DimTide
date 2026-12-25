@@ -1,0 +1,9 @@
+* text=auto
+*.cs text diff=csharp
+*.ps1 text
+*.md text
+*.yml text
+*.yaml text
+*.png binary
+*.ico binary
+*.zip binary
