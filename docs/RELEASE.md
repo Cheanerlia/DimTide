@@ -11,7 +11,7 @@
    powershell.exe -NoProfile -File .\tools\Test-DryRunUi.ps1
    ```
 
-4. 检查 `assets/preview.png` 是否仍代表当前界面。
+4. 检查 `assets/preview.png` 与 `assets/mini-preview.png` 是否仍代表当前界面。
 5. 在 GitHub 仓库 **Settings → General → Social preview** 上传 `assets/social-preview.png`，改善分享卡片效果。
 6. 确认没有提交 `bin/`、`release/`、本机状态、日志或凭据。
 7. 在实际用户环境中手动验证休眠；关机验证应由维护者自行选择可安全中断的测试环境，不得在自动化中执行。

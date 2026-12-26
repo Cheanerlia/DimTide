@@ -172,6 +172,7 @@
         <RowDefinition Height="36"/>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
         <RowDefinition Height="292"/>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
@@ -188,6 +189,8 @@
                      Foreground="#65716F" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="MiniButton" Style="{StaticResource WindowButton}" Content="▱"
+                  FontSize="15" ToolTip="迷你潮汐：收缩成桌面时间气泡"/>
           <Button x:Name="PinButton" Style="{StaticResource WindowButton}" Content="◎"
                   FontSize="14" ToolTip="窗口置顶"/>
           <Button x:Name="MinimizeButton" Style="{StaticResource WindowButton}" Content="—"
@@ -223,7 +226,17 @@
         </Grid>
       </Border>
 
-      <Grid Grid.Row="3" Width="292" Height="292" HorizontalAlignment="Center">
+      <Grid Grid.Row="3" Height="32" Margin="0,6,0,0">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition/><ColumnDefinition/>
+        </Grid.ColumnDefinitions>
+        <Button x:Name="DurationModeButton" Grid.Column="0" Style="{StaticResource ModeButton}"
+                Content="倒计时" Height="28"/>
+        <Button x:Name="AbsoluteModeButton" Grid.Column="1" Style="{StaticResource ModeButton}"
+                Content="到几点" Height="28"/>
+      </Grid>
+
+      <Grid Grid.Row="4" Width="292" Height="292" HorizontalAlignment="Center">
         <Ellipse Width="245" Height="245">
           <Ellipse.Fill>
             <RadialGradientBrush>
@@ -246,14 +259,14 @@
         </StackPanel>
       </Grid>
 
-      <StackPanel x:Name="SetupPanel" Grid.Row="4">
-        <UniformGrid Columns="4" Margin="-3,0,-3,5">
+      <StackPanel x:Name="SetupPanel" Grid.Row="5">
+        <UniformGrid x:Name="PresetPanel" Columns="4" Margin="-3,0,-3,5">
           <Button x:Name="Preset15" Style="{StaticResource PresetButton}" Content="15 分钟"/>
           <Button x:Name="Preset30" Style="{StaticResource PresetButton}" Content="30 分钟"/>
           <Button x:Name="Preset60" Style="{StaticResource PresetButton}" Content="1 小时"/>
           <Button x:Name="Preset120" Style="{StaticResource PresetButton}" Content="2 小时"/>
         </UniformGrid>
-        <Grid Margin="-3,0,-3,0">
+        <Grid x:Name="DurationInputs" Margin="-3,0,-3,0">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/><ColumnDefinition Width="27"/>
             <ColumnDefinition Width="*"/><ColumnDefinition Width="27"/>
@@ -269,9 +282,22 @@
           <TextBlock Grid.Column="5" Text="秒" Foreground="#657470" FontSize="11"
                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Grid>
+        <TextBox x:Name="AbsoluteInput" Style="{StaticResource TimeInput}" Text="23:30"
+                 Visibility="Collapsed" MaxLength="40"
+                 ToolTip="支持 23:30、明天 07:00、2026-12-31 23:59"/>
+        <Grid Margin="0,6,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="42"/><ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="念想" Foreground="#657470" FontSize="11"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <TextBox x:Name="NoteInput" Grid.Column="1" Style="{StaticResource TimeInput}"
+                   Text="" MaxLength="80" TextAlignment="Left"
+                   ToolTip="可选：看完这集就睡 / 下载完成后关机"/>
+        </Grid>
       </StackPanel>
 
-      <Grid Grid.Row="5" Margin="0,16,0,0">
+      <Grid Grid.Row="6" Margin="0,16,0,0">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
@@ -282,14 +308,14 @@
                 Content="开始倒计时    →"/>
       </Grid>
 
-      <StackPanel Grid.Row="6" VerticalAlignment="Bottom" Margin="0,13,0,0">
+      <StackPanel Grid.Row="7" VerticalAlignment="Bottom" Margin="0,13,0,0">
         <TextBlock x:Name="StatusText" Text="本地运行 · 无需安装" FontSize="10"
                    Foreground="#71807C" HorizontalAlignment="Center"/>
         <TextBlock Text="滚轮 ±5 分钟  ·  Shift 滚轮 ±1 分钟  ·  Esc 取消"
                    FontSize="9" Foreground="#4F5D59" HorizontalAlignment="Center" Margin="0,5,0,0"/>
       </StackPanel>
 
-      <Border x:Name="WarningBanner" Grid.Row="0" Grid.RowSpan="3" Panel.ZIndex="20"
+      <Border x:Name="WarningBanner" Grid.Row="0" Grid.RowSpan="4" Panel.ZIndex="20"
               VerticalAlignment="Top" Margin="-6,48,-6,0" Height="39"
               Background="#F22B211C" BorderBrush="#80FFB270" BorderThickness="1"
               CornerRadius="10" Visibility="Collapsed">

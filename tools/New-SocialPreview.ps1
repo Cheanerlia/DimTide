@@ -22,8 +22,10 @@ $brushBlue = New-Object System.Drawing.SolidBrush $blue
 
 $logo = [System.Drawing.Image]::FromFile((Join-Path $root 'assets\DimTide.png'))
 $preview = [System.Drawing.Image]::FromFile((Join-Path $root 'assets\preview.png'))
+$miniPreview = [System.Drawing.Image]::FromFile((Join-Path $root 'assets\mini-preview.png'))
 $g.DrawImage($logo, 72, 64, 94, 94)
-$g.DrawImage($preview, 866, 30, 346, 575)
+$g.DrawImage($preview, 866, 30, 316, 573)
+$g.DrawImage($miniPreview, 916, 520, 244, 76)
 
 $titleFont = New-Object System.Drawing.Font('Microsoft YaHei UI', 42, [System.Drawing.FontStyle]::Bold)
 $englishFont = New-Object System.Drawing.Font('Bahnschrift', 25, [System.Drawing.FontStyle]::Regular)
@@ -54,6 +56,7 @@ $canvas.Save($target, [System.Drawing.Imaging.ImageFormat]::Png)
 
 $logo.Dispose()
 $preview.Dispose()
+$miniPreview.Dispose()
 $canvas.Dispose()
 $g.Dispose()
 $brushMint.Dispose()

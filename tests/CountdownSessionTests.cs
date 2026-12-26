@@ -18,11 +18,21 @@ internal static class CountdownSessionTests
         Run("持久化恢复保持截止时间", RestoreKeepsDeadline);
         Run("休眠使用系统休眠参数", HibernateArguments);
         Run("关机不强制结束应用", ShutdownArgumentsAreNotForced);
+        Run("命令行时长格式解析", DurationFormatsParse);
+        Run("到点时间自动跨午夜", AbsoluteTimeRollsForward);
+        Run("明天到点解析", TomorrowParses);
+        Run("完整日期到点解析", ExplicitDateParses);
+        Run("无效与过期到点被拒绝", InvalidAbsoluteTimesAreRejected);
+        Run("命令行迷你与念想参数", CliParsesFullOptions);
+        Run("命令行到点与演示参数", CliParsesAbsoluteAndDryRun);
+        Run("命令行拒绝冲突与无效参数", CliRejectsInvalidArguments);
+        Run("迷你窗口恢复可见位置", MiniPlacementClampsToScreen);
+        Run("迷你窗口支持负坐标显示器", MiniPlacementSupportsMultipleMonitors);
 
         Console.WriteLine();
         if (failures == 0)
         {
-            Console.WriteLine("全部 10 项测试通过；未执行任何电源命令。");
+            Console.WriteLine("全部 20 项测试通过；未执行任何电源命令。");
             return 0;
         }
 
@@ -127,6 +137,112 @@ internal static class CountdownSessionTests
             TimeSpan.FromMinutes(30), due);
         Equal(due, restored.DueAt);
         Equal(due.AddMinutes(-30), restored.StartedAt);
+    }
+
+    private static void DurationFormatsParse()
+    {
+        TimeSpan value;
+        Equal(true, TimeParser.TryParseDuration("45m", out value));
+        Equal(TimeSpan.FromMinutes(45), value);
+        Equal(true, TimeParser.TryParseDuration("30s", out value));
+        Equal(TimeSpan.FromSeconds(30), value);
+        Equal(true, TimeParser.TryParseDuration("1.5h", out value));
+        Equal(TimeSpan.FromHours(1.5), value);
+        Equal(false, TimeParser.TryParseDuration("0m", out value));
+        Equal(false, TimeParser.TryParseDuration("8d", out value));
+    }
+
+    private static void AbsoluteTimeRollsForward()
+    {
+        DateTimeOffset now = new DateTimeOffset(2026, 12, 25, 23, 0, 0, TimeSpan.FromHours(8));
+        DateTimeOffset due;
+        Equal(true, TimeParser.TryParseAbsolute("23:30", now, out due));
+        Equal(new DateTimeOffset(2026, 12, 25, 23, 30, 0, now.Offset), due);
+        Equal(true, TimeParser.TryParseAbsolute("22:00", now, out due));
+        Equal(new DateTimeOffset(2026, 12, 26, 22, 0, 0, now.Offset), due);
+    }
+
+    private static void TomorrowParses()
+    {
+        DateTimeOffset now = new DateTimeOffset(2026, 12, 25, 23, 0, 0, TimeSpan.FromHours(8));
+        DateTimeOffset due;
+        Equal(true, TimeParser.TryParseAbsolute("明天 07:00", now, out due));
+        Equal(new DateTimeOffset(2026, 12, 26, 7, 0, 0, now.Offset), due);
+    }
+
+    private static void ExplicitDateParses()
+    {
+        DateTimeOffset now = new DateTimeOffset(2026, 12, 25, 23, 0, 0, TimeSpan.Zero);
+        DateTimeOffset due;
+        Equal(true, TimeParser.TryParseAbsolute("2026-12-31 23:59", now, out due));
+        Equal(new DateTime(2026, 12, 31, 23, 59, 0), due.DateTime);
+    }
+
+    private static void InvalidAbsoluteTimesAreRejected()
+    {
+        DateTimeOffset now = new DateTimeOffset(2026, 12, 25, 23, 0, 0, TimeSpan.Zero);
+        DateTimeOffset due;
+        Equal(false, TimeParser.TryParseAbsolute("2020-01-01 00:00", now, out due));
+        Equal(false, TimeParser.TryParseAbsolute("2027-02-01 00:00", now, out due));
+        Equal(false, TimeParser.TryParseAbsolute("not a time", now, out due));
+    }
+
+    private static void CliParsesFullOptions()
+    {
+        StartupOptions options;
+        string error;
+        bool parsed = StartupOptions.TryParse(new string[] {
+            "--shutdown", "--in", "45m", "--mini", "--start", "--note", "rest", "--dry-run"
+        }, out options, out error);
+        Equal(true, parsed);
+        Equal(PowerMode.Shutdown, options.Mode);
+        Equal(TimeSpan.FromMinutes(45), options.Duration);
+        Equal(true, options.Mini);
+        Equal(true, options.Start);
+        Equal(true, options.DryRun);
+        Equal("rest", options.Note);
+    }
+
+    private static void CliParsesAbsoluteAndDryRun()
+    {
+        StartupOptions options;
+        string error;
+        Equal(true, StartupOptions.TryParse(new string[] {
+            "--hibernate", "--at", "23:30", "--dry-run"
+        }, out options, out error));
+        Equal("23:30", options.AbsoluteText);
+        Equal(true, options.DryRun);
+        Equal(false, options.HasDuration);
+    }
+
+    private static void CliRejectsInvalidArguments()
+    {
+        StartupOptions options;
+        string error;
+        Equal(false, StartupOptions.TryParse(new string[] {
+            "--in", "45m", "--at", "23:30"
+        }, out options, out error));
+        Equal(false, StartupOptions.TryParse(new string[] { "--unknown" }, out options, out error));
+        Equal(false, StartupOptions.TryParse(new string[] { "--in" }, out options, out error));
+        Equal(false, StartupOptions.TryParse(new string[] {
+            "--note", new string('x', 81)
+        }, out options, out error));
+    }
+
+    private static void MiniPlacementClampsToScreen()
+    {
+        double left, top;
+        MiniPlacement.Clamp(9999, -50, 244, 76, 0, 0, 1920, 1080, out left, out top);
+        Equal(1668.0, left);
+        Equal(8.0, top);
+    }
+
+    private static void MiniPlacementSupportsMultipleMonitors()
+    {
+        double left, top;
+        MiniPlacement.Clamp(-5000, 5000, 244, 76, -1280, 0, 1280, 1024, out left, out top);
+        Equal(-1272.0, left);
+        Equal(940.0, top);
     }
 
     private static void HibernateArguments()

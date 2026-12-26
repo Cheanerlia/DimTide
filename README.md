@@ -8,20 +8,22 @@
   一枚逐渐熄灭的潮汐环，一个轻量、安静的 Windows 倒计时休眠与关机工具。
 
   [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](../../releases/latest)
-  [![Size](https://img.shields.io/badge/EXE-65%20KB-A6EFCF)](../../releases/latest)
+  [![Size](https://img.shields.io/badge/EXE-85%20KB-A6EFCF)](../../releases/latest)
   [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
   [![Build](../../actions/workflows/build.yml/badge.svg)](../../actions/workflows/build.yml)
 
   **[下载最新版](../../releases/latest)** · [English](README.en.md) · [使用说明](#使用) · [参与贡献](CONTRIBUTING.md)
 
   <img src="assets/preview.png" width="450" alt="息潮：深色界面与潮汐倒计时环">
+  <br><br>
+  <img src="assets/mini-preview.png" width="366" alt="息潮迷你潮汐：桌面漂浮倒计时、备注与控制按钮">
 </div>
 
 ## 为什么是息潮？
 
 市面上的关机工具大多停留在表格、输入框和系统弹窗。息潮把倒计时做成一枚有生命感的**潮汐环**：时间越少，光越弱；最后一分钟转为暖色，提醒你做出最后的选择。
 
-- **轻量原生**：约 65 KB 单文件 EXE；无浏览器内核、无广告、无网络请求、无第三方运行依赖。
+- **轻量原生**：约 85 KB 单文件 EXE；无浏览器内核、无广告、无网络请求、无第三方运行依赖。
 - **开箱即用**：使用 Windows 自带 WPF / .NET Framework 4.x，下载后双击即可运行。
 - **始终可控**：最后 60 秒提醒，按 `Esc` 立即取消；隐藏到托盘不会停止计时。
 - **尊重工作**：关机不使用 `/f` 强制结束应用；电源命令只在到点时执行。
@@ -32,12 +34,15 @@
 | 功能 | 说明 |
 | --- | --- |
 | 双模式 | 倒计时休眠或关机，运行中也可切换 |
-| 灵活定时 | 15 分钟、30 分钟、1 小时、2 小时预设；自定义时/分/秒，最长 7 天 |
+| 灵活定时 | 按时长或到点计时；支持跨午夜、明天和完整日期，最长 7 天 |
+| 漂浮迷你潮汐 | 244×76 桌面小窗，时间、念想和控制始终一眼可见 |
+| 念想备注 | 给这次计时留一句话，主窗口、迷你窗口和托盘同步显示 |
+| 命令行启动 | 一条命令设置模式、时间、备注并自动进入迷你窗口 |
 | 潮汐环交互 | 滚轮 ±5 分钟，`Shift + 滚轮` ±1 分钟 |
-| 运行中调整 | 一键 +5 分钟，或直接滚动潮汐环 |
+| 运行中调整 | 主窗口或迷你窗口一键 +5 分钟，或直接滚动潮汐环 |
 | 托盘驻留 | 最小化或隐藏窗口后继续计时，右键可取消或退出 |
 | 醒目提醒 | 最后 60 秒变色、任务栏闪烁、系统提示音与托盘提醒 |
-| 本地持久化 | 保存偏好及未到期任务，不收集任何信息 |
+| 本地持久化 | 保存偏好、迷你位置及未到期任务，不收集任何信息 |
 | 演示模式 | `--dry-run` 完整体验流程，绝不执行电源命令 |
 
 ## 下载与安装
@@ -55,9 +60,10 @@
 ## 使用
 
 1. 选择 **休眠** 或 **关机**。
-2. 点击预设，或输入时、分、秒。
-3. 点击 **开始倒计时**。
-4. 到点前可随时调整或取消；隐藏窗口后，双击托盘图标即可回来。
+2. 选择 **倒计时** 并输入时长，或选择 **到几点** 输入 `23:30`、`明天 07:00` 等目标时间。
+3. 可选填写一句「念想」，例如“看完这集就睡”。
+4. 点击 **开始计时**；点击右上角 `▱` 或双击潮汐环，可收缩成桌面迷你潮汐。
+5. 到点前可随时调整或取消；迷你窗口也可直接 +5 分钟、展开或取消。
 
 | 操作 | 快捷键 / 方式 |
 | --- | --- |
@@ -66,6 +72,8 @@
 | 调整 5 分钟 | 在潮汐环上滚动滚轮 |
 | 精细调整 1 分钟 | `Shift + 滚轮` |
 | 置顶窗口 | 右上角 `◎` |
+| 进入 / 展开迷你潮汐 | 右上角 `▱`、双击潮汐环 / 迷你窗口 `↗` |
+| 迷你窗口调整与取消 | `＋5` / `×`，也可按 `Esc` 取消 |
 | 真正退出 | 右键托盘图标 →「退出（取消计时）」 |
 
 **请在关机前保存工作。** 息潮不会主动强制结束其他应用，但 Windows 和其他应用仍可能按系统默认行为处理关机。
@@ -78,6 +86,23 @@
 
 界面会显示「演示模式」。到点后仅显示完成状态，不启动任何电源命令。
 
+### 命令行与迷你潮汐
+
+```powershell
+# 45 分钟后休眠，立即开始并显示迷你窗口
+.\DimTide.exe --hibernate --in 45m --mini --start
+
+# 今晚 23:30 关机；若时间已过，则自动理解为明天
+.\DimTide.exe --shutdown --at 23:30 --start
+
+# 10 秒安全演示，带一句念想
+.\DimTide.exe --dry-run --in 10s --start --note "夜间备份"
+```
+
+- `--in` 支持 `90s`、`1.5h`、`45m`、`1d`；`--at` 支持 `HH:mm`、`明天 HH:mm`、`yyyy-MM-dd HH:mm`。
+- `--mini` 进入迷你窗口，`--start` 自动开始；`--hibernate` / `--shutdown` 指定电源模式。
+- `--dry-run` 是独立安全开关，自动化测试应始终携带它。运行 `--help` 查看完整用法。
+
 ## 从源码构建
 
 不需要 Visual Studio、.NET SDK 或 NuGet；使用 Windows 自带的 PowerShell 与 .NET Framework 编译器：
@@ -87,15 +112,15 @@ cd DimTide
 powershell.exe -NoProfile -File .\build.ps1 -Test
 ```
 
-输出位于 `bin/DimTide.exe`。构建脚本会编译源码并运行 10 项不触发电源操作的单元测试。
+输出位于 `bin/DimTide.exe`。构建脚本会编译源码并运行 20 项不触发电源操作的单元测试。
 
-运行 8 秒端到端 UI 演示测试：
+运行端到端 UI 演示测试：
 
 ```powershell
 powershell.exe -NoProfile -File .\tools\Test-DryRunUi.ps1
 ```
 
-该测试通过 Windows UI Automation 填写时间、点击开始并验证完成状态；结束后恢复原有设置。
+该测试通过 Windows UI Automation 覆盖主窗口倒计时、命令行自动开始、迷你窗口 +5 分钟、展开、取消与完成状态；全程使用 `--dry-run`，结束后恢复原有设置。
 
 ## 隐私与安全
 
@@ -114,9 +139,12 @@ powershell.exe -NoProfile -File .\tools\Test-DryRunUi.ps1
 WPF / .NET Framework 4.x
 ├── CountdownSession      绝对截止时间与边界处理，无 UI、无电源调用
 ├── CountdownRing         DrawingContext 自绘潮汐环
-├── MainWindow            交互、托盘、提醒与状态恢复
+├── TimeParser            时长、跨午夜与完整日期解析
+├── StartupOptions        命令行参数与安全演示开关
+├── MainWindow            共享控制器、托盘、提醒与状态恢复
+├── MiniWindow            独立漂浮窗、位置约束与快捷控制
 ├── PowerService          唯一电源命令出口，支持 dry-run
-└── StateStore            本地 JSON 状态持久化
+└── StateStore            本地 JSON 状态持久化（兼容旧版本）
 ```
 
 计时基于绝对截止时间，而不是“每秒减一”，因此界面卡顿或系统短暂睡眠后仍能自动校正。

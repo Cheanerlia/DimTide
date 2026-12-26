@@ -14,11 +14,19 @@ namespace DimTide
         [STAThread]
         public static int Main(string[] args)
         {
-            bool dryRun = false;
-            foreach (string arg in args)
+            StartupOptions options;
+            string optionError;
+            if (!StartupOptions.TryParse(args, out options, out optionError))
             {
-                if (string.Equals(arg, "--dry-run", StringComparison.OrdinalIgnoreCase))
-                    dryRun = true;
+                MessageBox.Show(optionError + "\n\n" + StartupOptions.Usage,
+                    "息潮 · 参数错误", MessageBoxButton.OK, MessageBoxImage.Information);
+                return 2;
+            }
+            if (options.Help)
+            {
+                MessageBox.Show(StartupOptions.Usage, "息潮 · 命令行",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return 0;
             }
 
             bool firstInstance;
@@ -41,7 +49,7 @@ namespace DimTide
             application.ShutdownMode = ShutdownMode.OnMainWindowClose;
             application.DispatcherUnhandledException += OnUnhandledException;
 
-            MainWindow window = new MainWindow(dryRun);
+            MainWindow window = new MainWindow(options);
             showRegistration = ThreadPool.RegisterWaitForSingleObject(showEvent,
                 delegate
                 {

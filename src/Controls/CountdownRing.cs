@@ -40,11 +40,13 @@ namespace DimTide.Controls
         {
             base.OnRender(drawingContext);
             double side = Math.Min(ActualWidth, ActualHeight);
-            if (side < 40)
+            if (side < 20)
                 return;
 
+            // The same geometry scales from the full instrument to the mini tide.
+            double scale = side < 100 ? 0.35 : 1.0;
             Point center = new Point(ActualWidth / 2, ActualHeight / 2);
-            double radius = side / 2 - 27;
+            double radius = side / 2 - 27 * scale;
             Color accent = Warning
                 ? Color.FromRgb(255, 174, 112)
                 : Color.FromRgb(166, 239, 207);
@@ -52,29 +54,27 @@ namespace DimTide.Controls
                 ? Color.FromRgb(255, 115, 105)
                 : Color.FromRgb(112, 169, 255);
 
-            // Soft concentric glow, drawn as geometry rather than an expensive blur.
             drawingContext.DrawEllipse(null,
-                new Pen(new SolidColorBrush(Color.FromArgb(7, accent.R, accent.G, accent.B)), 28),
+                new Pen(new SolidColorBrush(Color.FromArgb(7, accent.R, accent.G, accent.B)), 28 * scale),
                 center, radius, radius);
             drawingContext.DrawEllipse(null,
-                new Pen(new SolidColorBrush(Color.FromArgb(10, accent.R, accent.G, accent.B)), 17),
+                new Pen(new SolidColorBrush(Color.FromArgb(10, accent.R, accent.G, accent.B)), 17 * scale),
                 center, radius, radius);
 
-            Pen track = new Pen(new SolidColorBrush(Color.FromRgb(30, 42, 48)), 6);
+            Pen track = new Pen(new SolidColorBrush(Color.FromRgb(30, 42, 48)), 6 * scale);
             track.StartLineCap = PenLineCap.Round;
             track.EndLineCap = PenLineCap.Round;
             drawingContext.DrawEllipse(null, track, center, radius, radius);
 
-            // Sixty tide marks give the ring a precise, instrument-like character.
             for (int i = 0; i < 60; i++)
             {
                 double angle = (i * 6 - 90) * Math.PI / 180;
                 bool major = i % 5 == 0;
-                double outer = radius + 16;
-                double inner = outer - (major ? 6 : 3);
+                double outer = radius + 16 * scale;
+                double inner = outer - (major ? 6 : 3) * scale;
                 byte alpha = major ? (byte)72 : (byte)35;
                 Pen tick = new Pen(new SolidColorBrush(Color.FromArgb(alpha, 179, 208, 208)),
-                    major ? 1.25 : 1);
+                    (major ? 1.25 : 1) * scale);
                 drawingContext.DrawLine(tick,
                     new Point(center.X + Math.Cos(angle) * inner,
                               center.Y + Math.Sin(angle) * inner),
@@ -102,7 +102,7 @@ namespace DimTide.Controls
 
                 LinearGradientBrush brush = new LinearGradientBrush(accent, accentEnd,
                     new Point(0, 0), new Point(1, 1));
-                Pen pen = new Pen(brush, Active ? 7 : 5);
+                Pen pen = new Pen(brush, (Active ? 7 : 5) * scale);
                 pen.StartLineCap = PenLineCap.Round;
                 pen.EndLineCap = PenLineCap.Round;
                 drawingContext.DrawGeometry(null, pen, geometry);
@@ -110,8 +110,9 @@ namespace DimTide.Controls
                 Point tip = OnCircle(center, radius, endAngle);
                 drawingContext.DrawEllipse(
                     new SolidColorBrush(Color.FromArgb(35, accent.R, accent.G, accent.B)),
-                    null, tip, 10, 10);
-                drawingContext.DrawEllipse(new SolidColorBrush(accent), null, tip, 3.5, 3.5);
+                    null, tip, 10 * scale, 10 * scale);
+                drawingContext.DrawEllipse(new SolidColorBrush(accent), null, tip,
+                    3.5 * scale, 3.5 * scale);
             }
         }
 

@@ -2,18 +2,41 @@ using System;
 using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
-using System.Text;
 
 namespace DimTide.Services
 {
     [DataContract]
     public sealed class AppState
     {
+        [DataMember(Name = "version")]
+        public int Version { get; set; }
+
         [DataMember(Name = "mode")]
         public int Mode { get; set; }
 
+        [DataMember(Name = "scheduleKind")]
+        public int ScheduleKind { get; set; }
+
         [DataMember(Name = "durationTicks")]
         public long DurationTicks { get; set; }
+
+        [DataMember(Name = "absoluteText")]
+        public string AbsoluteText { get; set; }
+
+        [DataMember(Name = "note")]
+        public string Note { get; set; }
+
+        [DataMember(Name = "miniMode")]
+        public bool MiniMode { get; set; }
+
+        [DataMember(Name = "miniLeft")]
+        public double MiniLeft { get; set; }
+
+        [DataMember(Name = "miniTop")]
+        public double MiniTop { get; set; }
+
+        [DataMember(Name = "hasMiniPosition")]
+        public bool HasMiniPosition { get; set; }
 
         [DataMember(Name = "dueUtcTicks")]
         public long DueUtcTicks { get; set; }
@@ -60,6 +83,7 @@ namespace DimTide.Services
             string temporary = filePath + ".tmp";
             try
             {
+                state.Version = 2;
                 DataContractJsonSerializer serializer =
                     new DataContractJsonSerializer(typeof(AppState));
                 using (FileStream stream = File.Create(temporary))

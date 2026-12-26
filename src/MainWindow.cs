@@ -3,7 +3,9 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
@@ -19,15 +21,24 @@ namespace DimTide
         private readonly StateStore store = new StateStore();
         private readonly PowerService powerService;
         private readonly DispatcherTimer timer;
+        private readonly StartupOptions startupOptions;
 
         private CountdownSession session;
         private PowerMode selectedMode = PowerMode.Hibernate;
+        private ScheduleKind scheduleKind = ScheduleKind.Duration;
         private TimeSpan selectedDuration = TimeSpan.FromMinutes(30);
+        private string selectedNote = "";
         private bool commandSent;
         private bool warningShown;
         private bool isPinned;
         private bool exiting;
         private bool trayHintShown;
+        private bool inputUpdateInProgress;
+        private bool isMiniMode;
+        private bool restoredMini;
+        private bool hasMiniPosition;
+        private double miniLeft;
+        private double miniTop;
         private int lastTraySecond = -1;
 
         private Grid titleBar;
@@ -42,23 +53,33 @@ namespace DimTide
         private Border dryRunBadge;
         private Border warningBanner;
         private StackPanel setupPanel;
+        private UniformGrid presetPanel;
+        private Grid durationInputs;
         private Button hibernateButton;
         private Button shutdownButton;
+        private Button durationModeButton;
+        private Button absoluteModeButton;
         private Button actionButton;
         private Button adjustButton;
         private Button pinButton;
+        private Button miniButton;
         private TextBox hoursInput;
         private TextBox minutesInput;
         private TextBox secondsInput;
+        private TextBox absoluteInput;
+        private TextBox noteInput;
 
+        private MiniWindow miniWindow;
         private WF.NotifyIcon trayIcon;
         private WF.ToolStripMenuItem cancelMenuItem;
+        private WF.ToolStripMenuItem miniMenuItem;
         private System.Drawing.Icon trayDrawingIcon;
 
-        public MainWindow(bool dryRun)
+        public MainWindow(StartupOptions options)
         {
+            startupOptions = options;
             Width = 450;
-            Height = 748;
+            Height = 816;
             Title = "息潮 · DimTide";
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -68,6 +89,7 @@ namespace DimTide
             Foreground = new SolidColorBrush(Color.FromRgb(232, 239, 237));
             FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI");
             SnapsToDevicePixels = true;
+            AutomationProperties.SetAutomationId(this, "MainWindow");
 
             using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(
                 "DimTide.MainWindow.xaml"))
@@ -78,17 +100,26 @@ namespace DimTide
             }
 
             BindControls();
-            powerService = new PowerService(dryRun);
-            dryRunBadge.Visibility = dryRun ? Visibility.Visible : Visibility.Collapsed;
-
+            powerService = new PowerService(options.DryRun);
+            dryRunBadge.Visibility = options.DryRun ? Visibility.Visible : Visibility.Collapsed;
             timer = new DispatcherTimer();
             timer.Interval = TimeSpan.FromMilliseconds(200);
             timer.Tick += TimerTick;
 
             WireEvents();
+            InitializeMiniWindow();
             InitializeTray();
             RestoreState();
+            ApplyStartupOptions();
             UpdateInterface();
+
+            Loaded += delegate
+            {
+                if (startupOptions.Start)
+                    StartSession();
+                if (startupOptions.Mini || restoredMini)
+                    EnterMiniMode();
+            };
         }
 
         private T Find<T>(string name) where T : class
@@ -113,14 +144,21 @@ namespace DimTide
             warningBanner = Find<Border>("WarningBanner");
             dryRunBadge = Find<Border>("DryRunBadge");
             setupPanel = Find<StackPanel>("SetupPanel");
+            presetPanel = Find<UniformGrid>("PresetPanel");
+            durationInputs = Find<Grid>("DurationInputs");
             hibernateButton = Find<Button>("HibernateButton");
             shutdownButton = Find<Button>("ShutdownButton");
+            durationModeButton = Find<Button>("DurationModeButton");
+            absoluteModeButton = Find<Button>("AbsoluteModeButton");
             actionButton = Find<Button>("ActionButton");
             adjustButton = Find<Button>("AdjustButton");
             pinButton = Find<Button>("PinButton");
+            miniButton = Find<Button>("MiniButton");
             hoursInput = Find<TextBox>("HoursInput");
             minutesInput = Find<TextBox>("MinutesInput");
             secondsInput = Find<TextBox>("SecondsInput");
+            absoluteInput = Find<TextBox>("AbsoluteInput");
+            noteInput = Find<TextBox>("NoteInput");
             hoursInput.MaxLength = 3;
         }
 
@@ -133,6 +171,7 @@ namespace DimTide
             };
             Find<Button>("MinimizeButton").Click += delegate { WindowState = WindowState.Minimized; };
             Find<Button>("CloseButton").Click += delegate { Close(); };
+            miniButton.Click += delegate { EnterMiniMode(); };
             pinButton.Click += delegate
             {
                 isPinned = !isPinned;
@@ -142,24 +181,34 @@ namespace DimTide
 
             hibernateButton.Click += delegate { SetMode(PowerMode.Hibernate); };
             shutdownButton.Click += delegate { SetMode(PowerMode.Shutdown); };
+            durationModeButton.Click += delegate { SetScheduleKind(ScheduleKind.Duration); };
+            absoluteModeButton.Click += delegate { SetScheduleKind(ScheduleKind.Absolute); };
             actionButton.Click += delegate
             {
-                if (session != null)
-                    CancelSession();
-                else
-                    StartSession();
+                if (session != null) CancelSession();
+                else StartSession();
             };
             adjustButton.Click += delegate { AdjustTime(TimeSpan.FromMinutes(5)); };
             tideRing.MouseWheel += TideRingMouseWheel;
+            tideRing.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+            {
+                if (e.ClickCount == 2) EnterMiniMode();
+            };
 
             BindPreset("Preset15", TimeSpan.FromMinutes(15));
             BindPreset("Preset30", TimeSpan.FromMinutes(30));
             BindPreset("Preset60", TimeSpan.FromHours(1));
             BindPreset("Preset120", TimeSpan.FromHours(2));
-
             hoursInput.TextChanged += DurationInputChanged;
             minutesInput.TextChanged += DurationInputChanged;
             secondsInput.TextChanged += DurationInputChanged;
+            absoluteInput.TextChanged += ScheduleInputChanged;
+            noteInput.TextChanged += NoteInputChanged;
+            noteInput.LostFocus += delegate
+            {
+                selectedNote = noteInput.Text.Trim();
+                SaveState(session == null);
+            };
             PreviewKeyDown += OnPreviewKeyDown;
         }
 
@@ -173,11 +222,38 @@ namespace DimTide
             };
         }
 
+        private void InitializeMiniWindow()
+        {
+            miniWindow = new MiniWindow();
+            miniWindow.ExpandRequested += delegate { ExitMiniMode(); };
+            miniWindow.CancelRequested += delegate
+            {
+                if (session != null) CancelSession();
+                else ExitMiniMode();
+            };
+            miniWindow.AdjustRequested += delegate { AdjustTime(TimeSpan.FromMinutes(5)); };
+            miniWindow.PositionChanged += delegate { SaveMiniPosition(); };
+            miniWindow.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Escape)
+                {
+                    if (session != null) CancelSession();
+                    else ExitMiniMode();
+                    e.Handled = true;
+                }
+            };
+        }
+
         private void RestoreState()
         {
             AppState state = store.Load();
             if (state.Mode == (int)PowerMode.Shutdown)
                 selectedMode = PowerMode.Shutdown;
+            if (state.ScheduleKind == (int)ScheduleKind.Absolute)
+                scheduleKind = ScheduleKind.Absolute;
+            selectedNote = state.Note ?? "";
+            if (selectedNote.Length > 80)
+                selectedNote = selectedNote.Substring(0, 80);
 
             if (state.DurationTicks > 0)
             {
@@ -191,9 +267,19 @@ namespace DimTide
             }
 
             SetDurationFields(selectedDuration);
+            absoluteInput.Text = string.IsNullOrWhiteSpace(state.AbsoluteText)
+                ? DateTimeOffset.Now.AddMinutes(30).ToString("HH:mm")
+                : state.AbsoluteText;
+            noteInput.Text = selectedNote;
+            restoredMini = state.MiniMode;
+            hasMiniPosition = state.HasMiniPosition &&
+                !double.IsNaN(state.MiniLeft) && !double.IsNaN(state.MiniTop) &&
+                !double.IsInfinity(state.MiniLeft) && !double.IsInfinity(state.MiniTop);
+            miniLeft = state.MiniLeft;
+            miniTop = state.MiniTop;
+
             if (state.DueUtcTicks <= 0 || state.DurationTicks <= 0)
                 return;
-
             try
             {
                 DateTimeOffset due = new DateTimeOffset(state.DueUtcTicks, TimeSpan.Zero);
@@ -203,7 +289,7 @@ namespace DimTide
                 {
                     session = restored;
                     timer.Start();
-                    subtitleText.Text = "已恢复上次未完成的计时。";
+                    statusText.Text = "已恢复上次未完成的计时";
                 }
                 else
                 {
@@ -217,18 +303,56 @@ namespace DimTide
             }
         }
 
+        private void ApplyStartupOptions()
+        {
+            if (startupOptions.HasMode)
+                selectedMode = startupOptions.Mode;
+            if (startupOptions.HasDuration)
+            {
+                scheduleKind = ScheduleKind.Duration;
+                selectedDuration = startupOptions.Duration;
+                SetDurationFields(selectedDuration);
+            }
+            if (startupOptions.AbsoluteText != null)
+            {
+                scheduleKind = ScheduleKind.Absolute;
+                absoluteInput.Text = startupOptions.AbsoluteText;
+            }
+            if (startupOptions.Note != null)
+            {
+                selectedNote = startupOptions.Note;
+                noteInput.Text = selectedNote;
+            }
+        }
+
         private void StartSession()
         {
+            DateTimeOffset now = DateTimeOffset.Now;
             TimeSpan duration;
-            if (!TryReadDuration(out duration))
+            if (scheduleKind == ScheduleKind.Duration)
             {
-                MessageBox.Show(this, "请输入有效时长：分钟和秒为 0–59，总时长不超过 7 天。",
-                    "息潮 · 时间设定", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
+                if (!TryReadDuration(out duration))
+                {
+                    MessageBox.Show(this, "请输入有效时长：分钟和秒为 0–59，总时长不超过 7 天。",
+                        "息潮 · 时间设定", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+            }
+            else
+            {
+                DateTimeOffset due;
+                if (!TimeParser.TryParseAbsolute(absoluteInput.Text, now, out due))
+                {
+                    MessageBox.Show(this, "请输入未来 7 天内的时间，例如 23:30、明天 07:00 或 2026-12-31 23:59。",
+                        "息潮 · 到点设定", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                duration = due.Subtract(now);
             }
 
             selectedDuration = duration;
-            session = new CountdownSession(selectedMode, duration, DateTimeOffset.Now);
+            selectedNote = noteInput.Text.Trim();
+            session = new CountdownSession(selectedMode, duration, now);
             commandSent = false;
             warningShown = false;
             lastTraySecond = -1;
@@ -239,9 +363,7 @@ namespace DimTide
 
         private void CancelSession()
         {
-            if (commandSent)
-                return;
-
+            if (commandSent) return;
             timer.Stop();
             session = null;
             warningShown = false;
@@ -253,35 +375,50 @@ namespace DimTide
 
         private void SetMode(PowerMode mode)
         {
-            if (commandSent)
-                return;
-
+            if (commandSent) return;
             selectedMode = mode;
             if (session != null)
             {
                 session = session.WithMode(mode);
                 SaveState(false);
             }
-            else
-            {
-                SaveState(true);
-            }
+            else SaveState(true);
+            UpdateInterface();
+        }
+
+        private void SetScheduleKind(ScheduleKind kind)
+        {
+            if (session != null || commandSent) return;
+            scheduleKind = kind;
+            SaveState(true);
             UpdateInterface();
         }
 
         private void AdjustTime(TimeSpan adjustment)
         {
-            if (commandSent)
-                return;
-
+            if (commandSent) return;
             if (session != null)
             {
                 session = session.WithAdjustment(adjustment, DateTimeOffset.Now);
                 warningShown = warningShown && session.Remaining(DateTimeOffset.Now).TotalSeconds <= 60;
-                if (!warningShown)
-                    DismissWarning();
+                if (!warningShown) DismissWarning();
                 SaveState(false);
                 UpdateInterface();
+                return;
+            }
+
+            if (scheduleKind == ScheduleKind.Absolute)
+            {
+                DateTimeOffset due;
+                if (TimeParser.TryParseAbsolute(absoluteInput.Text, DateTimeOffset.Now, out due))
+                {
+                    due = due.Add(adjustment);
+                    DateTimeOffset minimum = DateTimeOffset.Now.AddMinutes(1);
+                    DateTimeOffset maximum = DateTimeOffset.Now.Add(CountdownSession.MaximumDuration);
+                    if (due < minimum) due = minimum;
+                    if (due > maximum) due = maximum;
+                    absoluteInput.Text = due.ToString("yyyy-MM-dd HH:mm");
+                }
             }
             else
             {
@@ -291,8 +428,8 @@ namespace DimTide
                     selectedDuration.Add(adjustment).Ticks));
                 selectedDuration = TimeSpan.FromTicks(ticks);
                 SetDurationFields(selectedDuration);
-                UpdateIdleDisplay();
             }
+            UpdateIdleDisplay();
         }
 
         private void TideRingMouseWheel(object sender, MouseWheelEventArgs e)
@@ -305,15 +442,27 @@ namespace DimTide
 
         private void DurationInputChanged(object sender, TextChangedEventArgs e)
         {
-            if (inputUpdateInProgress || session != null)
-                return;
-
+            if (inputUpdateInProgress || session != null) return;
             TimeSpan duration;
             if (TryReadDuration(out duration))
             {
                 selectedDuration = duration;
                 UpdateIdleDisplay();
             }
+        }
+
+        private void ScheduleInputChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!inputUpdateInProgress && session == null)
+                UpdateIdleDisplay();
+        }
+
+        private void NoteInputChanged(object sender, TextChangedEventArgs e)
+        {
+            selectedNote = noteInput.Text;
+            if (session == null)
+                subtitleText.Text = string.IsNullOrWhiteSpace(selectedNote)
+                    ? "定下终点，其余交给息潮。" : selectedNote;
         }
 
         private bool TryReadDuration(out TimeSpan duration)
@@ -326,19 +475,10 @@ namespace DimTide
                 return false;
             if (hours < 0 || minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59)
                 return false;
-
-            try
-            {
-                duration = new TimeSpan(hours, minutes, seconds);
-            }
-            catch
-            {
-                return false;
-            }
+            try { duration = new TimeSpan(hours, minutes, seconds); }
+            catch { return false; }
             return duration > TimeSpan.Zero && duration <= CountdownSession.MaximumDuration;
         }
-
-        private bool inputUpdateInProgress;
 
         private void SetDurationFields(TimeSpan duration)
         {
@@ -352,6 +492,7 @@ namespace DimTide
         private void UpdateInterface()
         {
             UpdateModeVisuals();
+            UpdateScheduleVisuals();
             UpdatePinVisual();
             bool running = session != null;
             setupPanel.IsEnabled = !running;
@@ -359,7 +500,11 @@ namespace DimTide
             adjustButton.Visibility = running && !commandSent ? Visibility.Visible : Visibility.Collapsed;
             hibernateButton.IsEnabled = !commandSent;
             shutdownButton.IsEnabled = !commandSent;
+            durationModeButton.IsEnabled = !running && !commandSent;
+            absoluteModeButton.IsEnabled = !running && !commandSent;
             actionButton.IsEnabled = !commandSent;
+            miniButton.IsEnabled = !commandSent;
+            miniMenuItem.Enabled = !commandSent;
 
             if (running)
             {
@@ -370,40 +515,50 @@ namespace DimTide
             }
             else
             {
-                actionButton.Content = "开始倒计时    →";
+                actionButton.Content = "开始计时    →";
                 actionButton.Background = Brush("#A6EFCF");
                 actionButton.Foreground = Brush("#10221C");
                 headlineText.Text = "把时间，交给夜晚。";
-                subtitleText.Text = "定下终点，其余交给息潮。";
+                subtitleText.Text = string.IsNullOrWhiteSpace(selectedNote)
+                    ? "定下终点，其余交给息潮。" : selectedNote;
                 tideRing.Active = false;
                 tideRing.Warning = false;
                 tideRing.Progress = 1;
                 UpdateIdleDisplay();
             }
-
-            Find<Button>("CloseButton").ToolTip = running
-                ? "隐藏到托盘，计时继续"
-                : "退出息潮";
+            Find<Button>("CloseButton").ToolTip = running ? "隐藏到托盘，计时继续" : "退出息潮";
             cancelMenuItem.Enabled = running && !commandSent;
+            miniMenuItem.Text = isMiniMode ? "展开完整窗口" : "迷你潮汐";
         }
 
         private void UpdateIdleDisplay()
         {
-            if (session != null)
-                return;
-
-            timeCaption.Text = "设定时长";
-            timeText.Text = TimeDisplay.Remaining(selectedDuration);
-            timeText.FontSize = timeText.Text.Length > 5 ? 43 : 52;
-            dueText.Text = TimeDisplay.FriendlyDue(DateTimeOffset.Now.Add(selectedDuration)) +
-                " " + ActionName(selectedMode);
+            if (session != null) return;
+            if (scheduleKind == ScheduleKind.Absolute)
+            {
+                DateTimeOffset due;
+                bool valid = TimeParser.TryParseAbsolute(absoluteInput.Text, DateTimeOffset.Now, out due);
+                timeCaption.Text = "目标时间";
+                timeText.Text = valid ? due.ToString("HH:mm") : "--:--";
+                timeText.FontSize = 52;
+                dueText.Text = valid
+                    ? TimeDisplay.FriendlyDue(due) + " " + ActionName(selectedMode)
+                    : "输入未来 7 天内的时间";
+            }
+            else
+            {
+                timeCaption.Text = "设定时长";
+                timeText.Text = TimeDisplay.Remaining(selectedDuration);
+                timeText.FontSize = timeText.Text.Length > 5 ? 43 : 52;
+                dueText.Text = TimeDisplay.FriendlyDue(DateTimeOffset.Now.Add(selectedDuration)) +
+                    " " + ActionName(selectedMode);
+            }
+            UpdateMini();
         }
 
         private void UpdateRemaining()
         {
-            if (session == null)
-                return;
-
+            if (session == null) return;
             DateTimeOffset now = DateTimeOffset.Now;
             TimeSpan remaining = session.Remaining(now);
             timeText.Text = TimeDisplay.Remaining(remaining);
@@ -413,16 +568,16 @@ namespace DimTide
             tideRing.Active = true;
             tideRing.Progress = session.FractionRemaining(now);
             headlineText.Text = remaining.TotalSeconds <= 60 ? "最后一分钟。" : "潮汐正在退去。";
-            subtitleText.Text = session.Mode == PowerMode.Hibernate
-                ? "到点后，让设备也歇一会儿。"
-                : "到点前，请记得保存手头的工作。";
+            subtitleText.Text = !string.IsNullOrWhiteSpace(selectedNote) ? selectedNote :
+                session.Mode == PowerMode.Hibernate
+                    ? "到点后，让设备也歇一会儿。"
+                    : "到点前，请记得保存手头的工作。";
             statusText.Text = powerService.IsDryRun
                 ? "演示模式 · 到点不会执行电源操作"
                 : "计时中 · 隐藏窗口不会取消";
-
-            if (cancelMenuItem != null)
-                cancelMenuItem.Enabled = !commandSent;
+            if (cancelMenuItem != null) cancelMenuItem.Enabled = !commandSent;
             UpdateTrayText(remaining);
+            UpdateMini();
         }
 
         private void UpdateModeVisuals()
@@ -434,6 +589,18 @@ namespace DimTide
             shutdownButton.Foreground = Brush(!hibernate ? "#B9F2D7" : "#83908F");
         }
 
+        private void UpdateScheduleVisuals()
+        {
+            bool duration = scheduleKind == ScheduleKind.Duration;
+            durationModeButton.Background = Brush(duration ? "#1D302D" : "Transparent");
+            durationModeButton.Foreground = Brush(duration ? "#B9F2D7" : "#657470");
+            absoluteModeButton.Background = Brush(!duration ? "#1D302D" : "Transparent");
+            absoluteModeButton.Foreground = Brush(!duration ? "#B9F2D7" : "#657470");
+            presetPanel.Visibility = duration ? Visibility.Visible : Visibility.Collapsed;
+            durationInputs.Visibility = duration ? Visibility.Visible : Visibility.Collapsed;
+            absoluteInput.Visibility = duration ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         private void UpdatePinVisual()
         {
             pinButton.Foreground = Brush(isPinned ? "#A6EFCF" : "#82908F");
@@ -442,16 +609,13 @@ namespace DimTide
 
         private void TimerTick(object sender, EventArgs e)
         {
-            if (session == null || commandSent)
-                return;
-
+            if (session == null || commandSent) return;
             TimeSpan remaining = session.Remaining(DateTimeOffset.Now);
             if (remaining <= TimeSpan.Zero)
             {
                 BeginPowerRequest();
                 return;
             }
-
             if (remaining.TotalSeconds <= 60 && !warningShown)
                 ShowFinalWarning();
             UpdateRemaining();
@@ -461,17 +625,17 @@ namespace DimTide
         {
             warningShown = true;
             tideRing.Warning = true;
-            warningBanner.Visibility = Visibility.Visible;
+            warningBanner.Visibility = isMiniMode ? Visibility.Collapsed : Visibility.Visible;
             warningText.Text = "即将" + ActionName(session.Mode) + " · 按 Esc 取消";
             Topmost = true;
-            if (!IsVisible)
-                Show();
-            if (WindowState == WindowState.Minimized)
-                WindowState = WindowState.Normal;
-            NativeMethods.Flash(this);
+            if (!IsVisible && !isMiniMode) Show();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            if (isMiniMode && !miniWindow.IsVisible) miniWindow.Show();
+            NativeMethods.Flash(isMiniMode ? (Window)miniWindow : this);
             System.Media.SystemSounds.Exclamation.Play();
+            string note = string.IsNullOrWhiteSpace(selectedNote) ? "" : "\n" + selectedNote;
             trayIcon.ShowBalloonTip(5000, "息潮 · 最后一分钟",
-                "即将" + ActionName(session.Mode) + "。打开息潮或按 Esc 可取消。",
+                "即将" + ActionName(session.Mode) + "。打开息潮或按 Esc 可取消。" + note,
                 WF.ToolTipIcon.Warning);
         }
 
@@ -480,6 +644,7 @@ namespace DimTide
             warningBanner.Visibility = Visibility.Collapsed;
             tideRing.Warning = false;
             Topmost = isPinned;
+            miniWindow.Topmost = true;
         }
 
         private void BeginPowerRequest()
@@ -487,15 +652,19 @@ namespace DimTide
             timer.Stop();
             commandSent = true;
             PowerMode requestedMode = session.Mode;
-            timeText.Text = requestedMode == PowerMode.Hibernate ? "00:00" : "00:00";
+            timeText.Text = "00:00";
             actionButton.Content = "正在请求系统…";
             actionButton.IsEnabled = false;
             adjustButton.Visibility = Visibility.Collapsed;
             hibernateButton.IsEnabled = false;
             shutdownButton.IsEnabled = false;
+            durationModeButton.IsEnabled = false;
+            absoluteModeButton.IsEnabled = false;
+            miniButton.IsEnabled = false;
             cancelMenuItem.Enabled = false;
             statusText.Text = "正在向 Windows 发送" + ActionName(requestedMode) + "请求…";
             SaveState(true);
+            UpdateMini();
 
             powerService.ExecuteAsync(requestedMode, delegate(bool success, string message)
             {
@@ -514,20 +683,16 @@ namespace DimTide
             DismissWarning();
             SaveState(true);
             UpdateInterface();
-
             if (success)
             {
                 if (powerService.IsDryRun)
                 {
                     statusText.Text = "演示完成 · 未执行任何电源操作";
-                    ShowFromTray();
+                    if (isMiniMode) ExitMiniMode();
+                    else ShowFromTray();
                 }
-                else
-                {
-                    statusText.Text = requestedMode == PowerMode.Hibernate
-                        ? "欢迎回来 · 休眠请求已完成"
-                        : message;
-                }
+                else statusText.Text = requestedMode == PowerMode.Hibernate
+                    ? "欢迎回来 · 休眠请求已完成" : message;
             }
             else
             {
@@ -544,16 +709,94 @@ namespace DimTide
             {
                 AppState state = new AppState();
                 state.Mode = (int)selectedMode;
+                state.ScheduleKind = (int)scheduleKind;
                 state.DurationTicks = session != null ? session.Duration.Ticks : selectedDuration.Ticks;
+                state.AbsoluteText = absoluteInput.Text;
+                state.Note = noteInput.Text;
+                state.MiniMode = isMiniMode || restoredMini;
+                state.MiniLeft = miniLeft;
+                state.MiniTop = miniTop;
+                state.HasMiniPosition = hasMiniPosition;
                 state.DueUtcTicks = !clearDeadline && session != null
-                    ? session.DueAt.UtcDateTime.Ticks
-                    : 0;
+                    ? session.DueAt.UtcDateTime.Ticks : 0;
                 store.Save(state);
             }
             catch (Exception ex)
             {
                 statusText.Text = "状态无法保存：" + ex.Message;
             }
+        }
+
+        private void EnterMiniMode()
+        {
+            if (commandSent) return;
+            isMiniMode = true;
+            restoredMini = false;
+            if (!hasMiniPosition)
+            {
+                Rect work = SystemParameters.WorkArea;
+                miniLeft = work.Right - miniWindow.Width - 20;
+                miniTop = work.Bottom - miniWindow.Height - 20;
+                hasMiniPosition = true;
+            }
+            miniWindow.SetPosition(miniLeft, miniTop);
+            Hide();
+            if (!miniWindow.IsVisible) miniWindow.Show();
+            miniWindow.Activate();
+            UpdateMini();
+            miniMenuItem.Text = "展开完整窗口";
+            SaveState(session == null);
+        }
+
+        private void ExitMiniMode()
+        {
+            SaveMiniPosition();
+            isMiniMode = false;
+            if (miniWindow.IsVisible) miniWindow.Hide();
+            if (!IsVisible) Show();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+            UpdateInterface();
+            SaveState(session == null);
+        }
+
+        private void SaveMiniPosition()
+        {
+            if (miniWindow == null) return;
+            double left, top;
+            MiniPlacement.Clamp(miniWindow.Left, miniWindow.Top,
+                miniWindow.Width, miniWindow.Height,
+                SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight,
+                out left, out top);
+            miniLeft = left;
+            miniTop = top;
+            hasMiniPosition = true;
+            SaveState(session == null);
+        }
+
+        private void UpdateMini()
+        {
+            if (!isMiniMode || miniWindow == null) return;
+            TimeSpan remaining = selectedDuration;
+            double progress = 1;
+            PowerMode mode = selectedMode;
+            if (session != null)
+            {
+                DateTimeOffset now = DateTimeOffset.Now;
+                remaining = session.Remaining(now);
+                progress = session.FractionRemaining(now);
+                mode = session.Mode;
+            }
+            else if (scheduleKind == ScheduleKind.Absolute)
+            {
+                DateTimeOffset due;
+                if (TimeParser.TryParseAbsolute(absoluteInput.Text, DateTimeOffset.Now, out due))
+                    remaining = due.Subtract(DateTimeOffset.Now);
+                else remaining = TimeSpan.Zero;
+            }
+            miniWindow.Update(remaining, mode, progress,
+                session != null && warningShown, selectedNote);
         }
 
         private static string ActionName(PowerMode mode)
@@ -575,10 +818,8 @@ namespace DimTide
             }
             else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
             {
-                if (session != null)
-                    CancelSession();
-                else
-                    StartSession();
+                if (session != null) CancelSession();
+                else StartSession();
                 e.Handled = true;
             }
         }
@@ -588,29 +829,35 @@ namespace DimTide
             using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(
                 "DimTide.Icon.ico"))
             {
-                if (stream != null)
-                    trayDrawingIcon = new System.Drawing.Icon(stream);
+                if (stream != null) trayDrawingIcon = new System.Drawing.Icon(stream);
             }
 
             WF.ContextMenuStrip menu = new WF.ContextMenuStrip();
             WF.ToolStripMenuItem open = new WF.ToolStripMenuItem("打开息潮");
             open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
             open.Click += delegate { Dispatcher.BeginInvoke(new Action(ShowFromTray)); };
+            miniMenuItem = new WF.ToolStripMenuItem("迷你潮汐");
+            miniMenuItem.Click += delegate
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (isMiniMode) ExitMiniMode();
+                    else EnterMiniMode();
+                }));
+            };
             cancelMenuItem = new WF.ToolStripMenuItem("取消倒计时");
             cancelMenuItem.Click += delegate { Dispatcher.BeginInvoke(new Action(CancelSession)); };
             WF.ToolStripMenuItem exit = new WF.ToolStripMenuItem("退出（取消计时）");
             exit.Click += delegate { Dispatcher.BeginInvoke(new Action(ExitFromTray)); };
             menu.Items.Add(open);
+            menu.Items.Add(miniMenuItem);
             menu.Items.Add(cancelMenuItem);
             menu.Items.Add(new WF.ToolStripSeparator());
             menu.Items.Add(exit);
 
             trayIcon = new WF.NotifyIcon();
             trayIcon.Text = "息潮 · DimTide";
-            if (trayDrawingIcon != null)
-                trayIcon.Icon = trayDrawingIcon;
-            else
-                trayIcon.Icon = System.Drawing.SystemIcons.Application;
+            trayIcon.Icon = trayDrawingIcon != null ? trayDrawingIcon : System.Drawing.SystemIcons.Application;
             trayIcon.ContextMenuStrip = menu;
             trayIcon.Visible = true;
             trayIcon.DoubleClick += delegate { Dispatcher.BeginInvoke(new Action(ShowFromTray)); };
@@ -619,26 +866,33 @@ namespace DimTide
         private void UpdateTrayText(TimeSpan remaining)
         {
             int second = (int)Math.Ceiling(remaining.TotalSeconds);
-            if (second == lastTraySecond)
-                return;
+            if (second == lastTraySecond) return;
             lastTraySecond = second;
             string text = "息潮 · " + TimeDisplay.Remaining(remaining) + " 后" + ActionName(session.Mode);
+            if (!string.IsNullOrWhiteSpace(selectedNote)) text += " · " + selectedNote;
             trayIcon.Text = text.Length > 63 ? text.Substring(0, 63) : text;
         }
 
         public void ShowFromTray()
         {
-            if (!IsVisible)
-                Show();
-            if (WindowState == WindowState.Minimized)
-                WindowState = WindowState.Normal;
+            if (isMiniMode)
+            {
+                if (!miniWindow.IsVisible) miniWindow.Show();
+                miniWindow.SetPosition(miniLeft, miniTop);
+                miniWindow.Activate();
+                UpdateMini();
+                return;
+            }
+            if (!IsVisible) Show();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
             Focus();
         }
 
         private void HideToTray()
         {
-            Hide();
+            if (isMiniMode) miniWindow.Hide();
+            else Hide();
             if (!trayHintShown)
             {
                 trayHintShown = true;
@@ -653,25 +907,23 @@ namespace DimTide
             if (commandSent)
             {
                 ShowFromTray();
-                MessageBox.Show(this, "电源请求已经发送，无法再取消。", "息潮",
+                MessageBox.Show("电源请求已经发送，无法再取消。", "息潮",
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-
             if (session != null)
             {
-                MessageBoxResult result = MessageBox.Show(this,
+                MessageBoxResult result = MessageBox.Show(
                     "退出将取消当前倒计时。确定退出吗？", "息潮 · 退出",
                     MessageBoxButton.YesNo, MessageBoxImage.Question);
-                if (result != MessageBoxResult.Yes)
-                    return;
+                if (result != MessageBoxResult.Yes) return;
             }
-
             exiting = true;
             timer.Stop();
             session = null;
             SaveState(true);
             trayIcon.Visible = false;
+            miniWindow.CloseForExit();
             Application.Current.Shutdown();
         }
 
@@ -696,13 +948,13 @@ namespace DimTide
         protected override void OnClosed(EventArgs e)
         {
             timer.Stop();
+            if (miniWindow != null && !exiting) miniWindow.CloseForExit();
             if (trayIcon != null)
             {
                 trayIcon.Visible = false;
                 trayIcon.Dispose();
             }
-            if (trayDrawingIcon != null)
-                trayDrawingIcon.Dispose();
+            if (trayDrawingIcon != null) trayDrawingIcon.Dispose();
             base.OnClosed(e);
         }
 
