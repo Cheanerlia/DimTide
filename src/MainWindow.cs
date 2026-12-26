@@ -50,6 +50,8 @@ namespace DimTide
         private TextBlock dueText;
         private TextBlock statusText;
         private TextBlock warningText;
+        private TextBlock modeHint;
+        private TextBlock scheduleHint;
         private Border dryRunBadge;
         private Border warningBanner;
         private StackPanel setupPanel;
@@ -66,7 +68,13 @@ namespace DimTide
         private TextBox hoursInput;
         private TextBox minutesInput;
         private TextBox secondsInput;
-        private TextBox absoluteInput;
+        private string absoluteText = "";
+        private StackPanel absoluteEditor;
+        private DatePicker absoluteDatePicker;
+        private TextBox absoluteHourInput;
+        private TextBox absoluteMinuteInput;
+        private Button todayButton;
+        private Button tomorrowButton;
         private TextBox noteInput;
 
         private MiniWindow miniWindow;
@@ -79,7 +87,7 @@ namespace DimTide
         {
             startupOptions = options;
             Width = 450;
-            Height = 816;
+            Height = 850;
             Title = "息潮 · DimTide";
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -141,6 +149,8 @@ namespace DimTide
             dueText = Find<TextBlock>("DueText");
             statusText = Find<TextBlock>("StatusText");
             warningText = Find<TextBlock>("WarningText");
+            modeHint = Find<TextBlock>("ModeHint");
+            scheduleHint = Find<TextBlock>("ScheduleHint");
             warningBanner = Find<Border>("WarningBanner");
             dryRunBadge = Find<Border>("DryRunBadge");
             setupPanel = Find<StackPanel>("SetupPanel");
@@ -157,7 +167,12 @@ namespace DimTide
             hoursInput = Find<TextBox>("HoursInput");
             minutesInput = Find<TextBox>("MinutesInput");
             secondsInput = Find<TextBox>("SecondsInput");
-            absoluteInput = Find<TextBox>("AbsoluteInput");
+            absoluteEditor = Find<StackPanel>("AbsoluteEditor");
+            absoluteDatePicker = Find<DatePicker>("AbsoluteDatePicker");
+            absoluteHourInput = Find<TextBox>("AbsoluteHourInput");
+            absoluteMinuteInput = Find<TextBox>("AbsoluteMinuteInput");
+            todayButton = Find<Button>("TodayButton");
+            tomorrowButton = Find<Button>("TomorrowButton");
             noteInput = Find<TextBox>("NoteInput");
             hoursInput.MaxLength = 3;
         }
@@ -202,7 +217,12 @@ namespace DimTide
             hoursInput.TextChanged += DurationInputChanged;
             minutesInput.TextChanged += DurationInputChanged;
             secondsInput.TextChanged += DurationInputChanged;
-            absoluteInput.TextChanged += ScheduleInputChanged;
+            absoluteDatePicker.SelectedDateChanged += AbsoluteEditorChanged;
+            absoluteDatePicker.LostFocus += AbsoluteEditorChanged;
+            absoluteHourInput.TextChanged += AbsoluteEditorChanged;
+            absoluteMinuteInput.TextChanged += AbsoluteEditorChanged;
+            todayButton.Click += delegate { SelectAbsoluteDay(DateTime.Today); };
+            tomorrowButton.Click += delegate { SelectAbsoluteDay(DateTime.Today.AddDays(1)); };
             noteInput.TextChanged += NoteInputChanged;
             noteInput.LostFocus += delegate
             {
@@ -267,9 +287,9 @@ namespace DimTide
             }
 
             SetDurationFields(selectedDuration);
-            absoluteInput.Text = string.IsNullOrWhiteSpace(state.AbsoluteText)
+            SetAbsoluteText(string.IsNullOrWhiteSpace(state.AbsoluteText)
                 ? DateTimeOffset.Now.AddMinutes(30).ToString("HH:mm")
-                : state.AbsoluteText;
+                : state.AbsoluteText);
             noteInput.Text = selectedNote;
             restoredMini = state.MiniMode;
             hasMiniPosition = state.HasMiniPosition &&
@@ -316,7 +336,7 @@ namespace DimTide
             if (startupOptions.AbsoluteText != null)
             {
                 scheduleKind = ScheduleKind.Absolute;
-                absoluteInput.Text = startupOptions.AbsoluteText;
+                SetAbsoluteText(startupOptions.AbsoluteText);
             }
             if (startupOptions.Note != null)
             {
@@ -341,10 +361,11 @@ namespace DimTide
             else
             {
                 DateTimeOffset due;
-                if (!TimeParser.TryParseAbsolute(absoluteInput.Text, now, out due))
+                string error;
+                if (!TryReadAbsolute(out due, out error))
                 {
-                    MessageBox.Show(this, "请输入未来 7 天内的时间，例如 23:30、明天 07:00 或 2026-12-31 23:59。",
-                        "息潮 · 到点设定", MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox.Show(this, error, "息潮 · 到点设定",
+                        MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
                 duration = due.Subtract(now);
@@ -390,6 +411,7 @@ namespace DimTide
         {
             if (session != null || commandSent) return;
             scheduleKind = kind;
+            if (kind == ScheduleKind.Absolute) RefreshAbsoluteDateLimits();
             SaveState(true);
             UpdateInterface();
         }
@@ -410,14 +432,15 @@ namespace DimTide
             if (scheduleKind == ScheduleKind.Absolute)
             {
                 DateTimeOffset due;
-                if (TimeParser.TryParseAbsolute(absoluteInput.Text, DateTimeOffset.Now, out due))
+                string error;
+                if (TryReadAbsolute(out due, out error))
                 {
                     due = due.Add(adjustment);
                     DateTimeOffset minimum = DateTimeOffset.Now.AddMinutes(1);
                     DateTimeOffset maximum = DateTimeOffset.Now.Add(CountdownSession.MaximumDuration);
                     if (due < minimum) due = minimum;
                     if (due > maximum) due = maximum;
-                    absoluteInput.Text = due.ToString("yyyy-MM-dd HH:mm");
+                    SetAbsoluteFields(due);
                 }
             }
             else
@@ -451,10 +474,54 @@ namespace DimTide
             }
         }
 
-        private void ScheduleInputChanged(object sender, TextChangedEventArgs e)
+        private void SetAbsoluteText(string text)
         {
-            if (!inputUpdateInProgress && session == null)
-                UpdateIdleDisplay();
+            DateTimeOffset due;
+            if (!TimeParser.TryParseAbsolute(text, DateTimeOffset.Now, out due))
+                due = DateTimeOffset.Now.AddMinutes(30);
+            SetAbsoluteFields(due);
+        }
+
+        private void SetAbsoluteFields(DateTimeOffset due)
+        {
+            inputUpdateInProgress = true;
+            RefreshAbsoluteDateLimits();
+            DateTime local = due.LocalDateTime;
+            absoluteDatePicker.SelectedDate = local.Date;
+            absoluteHourInput.Text = local.Hour.ToString("00");
+            absoluteMinuteInput.Text = local.Minute.ToString("00");
+            absoluteText = local.ToString("yyyy-MM-dd HH:mm");
+            inputUpdateInProgress = false;
+        }
+
+        private void RefreshAbsoluteDateLimits()
+        {
+            absoluteDatePicker.DisplayDateStart = DateTime.Today;
+            absoluteDatePicker.DisplayDateEnd = DateTime.Today.AddDays(7);
+        }
+
+        private void SelectAbsoluteDay(DateTime day)
+        {
+            RefreshAbsoluteDateLimits();
+            absoluteDatePicker.SelectedDate = day;
+            AbsoluteEditorChanged(this, new RoutedEventArgs());
+        }
+
+        private void AbsoluteEditorChanged(object sender, RoutedEventArgs e)
+        {
+            if (inputUpdateInProgress || session != null) return;
+            DateTimeOffset due;
+            string error;
+            absoluteText = TryReadAbsolute(out due, out error)
+                ? due.LocalDateTime.ToString("yyyy-MM-dd HH:mm") : "";
+            UpdateIdleDisplay();
+        }
+
+        private bool TryReadAbsolute(out DateTimeOffset due, out string error)
+        {
+            return AbsoluteSelection.TryCreate(absoluteDatePicker.SelectedDate,
+                absoluteHourInput.Text, absoluteMinuteInput.Text,
+                DateTimeOffset.Now, out due, out error);
         }
 
         private void NoteInputChanged(object sender, TextChangedEventArgs e)
@@ -509,15 +576,15 @@ namespace DimTide
             if (running)
             {
                 actionButton.Content = commandSent ? "正在请求系统…" : "取消倒计时";
-                actionButton.Background = Brush("#253033");
-                actionButton.Foreground = Brush("#D7E3DE");
+                actionButton.Background = Brush(commandSent ? "#493B3B" : "#FF9A8A");
+                actionButton.Foreground = Brush(commandSent ? "#D7C3C3" : "#2A1515");
                 UpdateRemaining();
             }
             else
             {
                 actionButton.Content = "开始计时    →";
-                actionButton.Background = Brush("#A6EFCF");
-                actionButton.Foreground = Brush("#10221C");
+                actionButton.Background = Brush("#79BFFF");
+                actionButton.Foreground = Brush("#0B1C2B");
                 headlineText.Text = "把时间，交给夜晚。";
                 subtitleText.Text = string.IsNullOrWhiteSpace(selectedNote)
                     ? "定下终点，其余交给息潮。" : selectedNote;
@@ -537,13 +604,14 @@ namespace DimTide
             if (scheduleKind == ScheduleKind.Absolute)
             {
                 DateTimeOffset due;
-                bool valid = TimeParser.TryParseAbsolute(absoluteInput.Text, DateTimeOffset.Now, out due);
+                string error;
+                bool valid = TryReadAbsolute(out due, out error);
                 timeCaption.Text = "目标时间";
                 timeText.Text = valid ? due.ToString("HH:mm") : "--:--";
                 timeText.FontSize = 52;
                 dueText.Text = valid
                     ? TimeDisplay.FriendlyDue(due) + " " + ActionName(selectedMode)
-                    : "输入未来 7 天内的时间";
+                    : error;
             }
             else
             {
@@ -583,22 +651,32 @@ namespace DimTide
         private void UpdateModeVisuals()
         {
             bool hibernate = selectedMode == PowerMode.Hibernate;
-            hibernateButton.Background = Brush(hibernate ? "#263D36" : "Transparent");
-            hibernateButton.Foreground = Brush(hibernate ? "#B9F2D7" : "#83908F");
-            shutdownButton.Background = Brush(!hibernate ? "#263D36" : "Transparent");
-            shutdownButton.Foreground = Brush(!hibernate ? "#B9F2D7" : "#83908F");
+            hibernateButton.Content = hibernate ? "☾   休眠   ✓" : "☾   休眠";
+            shutdownButton.Content = !hibernate ? "◉   关机   ✓" : "◉   关机";
+            hibernateButton.Background = Brush(hibernate ? "#A6EFCF" : "Transparent");
+            hibernateButton.Foreground = Brush(hibernate ? "#10221C" : "#83908F");
+            hibernateButton.BorderBrush = Brush(hibernate ? "#A6EFCF" : "Transparent");
+            shutdownButton.Background = Brush(!hibernate ? "#FFBD82" : "Transparent");
+            shutdownButton.Foreground = Brush(!hibernate ? "#2B211C" : "#83908F");
+            shutdownButton.BorderBrush = Brush(!hibernate ? "#FFBD82" : "Transparent");
+            modeHint.Text = hibernate ? "保留当前工作，快速唤醒" : "关闭所有程序和 Windows";
         }
 
         private void UpdateScheduleVisuals()
         {
             bool duration = scheduleKind == ScheduleKind.Duration;
-            durationModeButton.Background = Brush(duration ? "#1D302D" : "Transparent");
-            durationModeButton.Foreground = Brush(duration ? "#B9F2D7" : "#657470");
-            absoluteModeButton.Background = Brush(!duration ? "#1D302D" : "Transparent");
-            absoluteModeButton.Foreground = Brush(!duration ? "#B9F2D7" : "#657470");
+            durationModeButton.Content = duration ? "倒计时   ✓" : "倒计时";
+            absoluteModeButton.Content = !duration ? "到几点   ✓" : "到几点";
+            durationModeButton.Background = Brush(duration ? "#A9C7E8" : "Transparent");
+            durationModeButton.Foreground = Brush(duration ? "#14202B" : "#657470");
+            durationModeButton.BorderBrush = Brush(duration ? "#A9C7E8" : "Transparent");
+            absoluteModeButton.Background = Brush(!duration ? "#A9C7E8" : "Transparent");
+            absoluteModeButton.Foreground = Brush(!duration ? "#14202B" : "#657470");
+            absoluteModeButton.BorderBrush = Brush(!duration ? "#A9C7E8" : "Transparent");
+            scheduleHint.Text = duration ? "设置一段时间后执行" : "选择具体日期和时刻";
             presetPanel.Visibility = duration ? Visibility.Visible : Visibility.Collapsed;
             durationInputs.Visibility = duration ? Visibility.Visible : Visibility.Collapsed;
-            absoluteInput.Visibility = duration ? Visibility.Collapsed : Visibility.Visible;
+            absoluteEditor.Visibility = duration ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void UpdatePinVisual()
@@ -711,7 +789,7 @@ namespace DimTide
                 state.Mode = (int)selectedMode;
                 state.ScheduleKind = (int)scheduleKind;
                 state.DurationTicks = session != null ? session.Duration.Ticks : selectedDuration.Ticks;
-                state.AbsoluteText = absoluteInput.Text;
+                state.AbsoluteText = absoluteText;
                 state.Note = noteInput.Text;
                 state.MiniMode = isMiniMode || restoredMini;
                 state.MiniLeft = miniLeft;
@@ -791,7 +869,8 @@ namespace DimTide
             else if (scheduleKind == ScheduleKind.Absolute)
             {
                 DateTimeOffset due;
-                if (TimeParser.TryParseAbsolute(absoluteInput.Text, DateTimeOffset.Now, out due))
+                string error;
+                if (TryReadAbsolute(out due, out error))
                     remaining = due.Subtract(DateTimeOffset.Now);
                 else remaining = TimeSpan.Zero;
             }

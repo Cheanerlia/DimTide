@@ -8,7 +8,7 @@
   一枚逐渐熄灭的潮汐环，一个轻量、安静的 Windows 倒计时休眠与关机工具。
 
   [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](../../releases/latest)
-  [![Size](https://img.shields.io/badge/EXE-85%20KB-A6EFCF)](../../releases/latest)
+  [![Size](https://img.shields.io/badge/EXE-100%20KB-A6EFCF)](../../releases/latest)
   [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
   [![Build](../../actions/workflows/build.yml/badge.svg)](../../actions/workflows/build.yml)
 
@@ -19,11 +19,13 @@
   <img src="assets/mini-preview.png" width="366" alt="息潮迷你潮汐：桌面漂浮倒计时、备注与控制按钮">
 </div>
 
+[查看「到几点」日历展开效果](assets/calendar-preview.png)
+
 ## 为什么是息潮？
 
 市面上的关机工具大多停留在表格、输入框和系统弹窗。息潮把倒计时做成一枚有生命感的**潮汐环**：时间越少，光越弱；最后一分钟转为暖色，提醒你做出最后的选择。
 
-- **轻量原生**：约 85 KB 单文件 EXE；无浏览器内核、无广告、无网络请求、无第三方运行依赖。
+- **轻量原生**：约 100 KB 单文件 EXE；无浏览器内核、无广告、无网络请求、无第三方运行依赖。
 - **开箱即用**：使用 Windows 自带 WPF / .NET Framework 4.x，下载后双击即可运行。
 - **始终可控**：最后 60 秒提醒，按 `Esc` 立即取消；隐藏到托盘不会停止计时。
 - **尊重工作**：关机不使用 `/f` 强制结束应用；电源命令只在到点时执行。
@@ -34,7 +36,8 @@
 | 功能 | 说明 |
 | --- | --- |
 | 双模式 | 倒计时休眠或关机，运行中也可切换 |
-| 灵活定时 | 按时长或到点计时；支持跨午夜、明天和完整日期，最长 7 天 |
+| 灵活定时 | 按时长或到点计时；日历选择具体日期，支持今天、明天快捷选择，最长 7 天 |
+| 人性化时间设置 | 独立时／分输入、24 小时制提示；过去时间与无效输入会说明具体原因 |
 | 漂浮迷你潮汐 | 244×76 桌面小窗，时间、念想和控制始终一眼可见 |
 | 念想备注 | 给这次计时留一句话，主窗口、迷你窗口和托盘同步显示 |
 | 命令行启动 | 一条命令设置模式、时间、备注并自动进入迷你窗口 |
@@ -60,7 +63,7 @@
 ## 使用
 
 1. 选择 **休眠** 或 **关机**。
-2. 选择 **倒计时** 并输入时长，或选择 **到几点** 输入 `23:30`、`明天 07:00` 等目标时间。
+2. 选择 **倒计时** 并输入时长，或选择 **到几点**，点击今天、明天或日历日期，再设置时、分。
 3. 可选填写一句「念想」，例如“看完这集就睡”。
 4. 点击 **开始计时**；点击右上角 `▱` 或双击潮汐环，可收缩成桌面迷你潮汐。
 5. 到点前可随时调整或取消；迷你窗口也可直接 +5 分钟、展开或取消。
@@ -112,7 +115,7 @@ cd DimTide
 powershell.exe -NoProfile -File .\build.ps1 -Test
 ```
 
-输出位于 `bin/DimTide.exe`。构建脚本会编译源码并运行 20 项不触发电源操作的单元测试。
+输出位于 `bin/DimTide.exe`。构建脚本会编译源码并运行 24 项不触发电源操作的单元测试。
 
 运行端到端 UI 演示测试：
 
@@ -120,7 +123,7 @@ powershell.exe -NoProfile -File .\build.ps1 -Test
 powershell.exe -NoProfile -File .\tools\Test-DryRunUi.ps1
 ```
 
-该测试通过 Windows UI Automation 覆盖主窗口倒计时、命令行自动开始、迷你窗口 +5 分钟、展开、取消与完成状态；全程使用 `--dry-run`，结束后恢复原有设置。
+该测试通过 Windows UI Automation 覆盖主窗口倒计时、日历展开、日期与时分输入、过去时间提示、命令行自动开始、迷你窗口 +5 分钟、展开、取消与完成状态；全程使用 `--dry-run`，结束后恢复原有设置。
 
 ## 隐私与安全
 
@@ -139,7 +142,7 @@ powershell.exe -NoProfile -File .\tools\Test-DryRunUi.ps1
 WPF / .NET Framework 4.x
 ├── CountdownSession      绝对截止时间与边界处理，无 UI、无电源调用
 ├── CountdownRing         DrawingContext 自绘潮汐环
-├── TimeParser            时长、跨午夜与完整日期解析
+├── TimeParser            时长、跨午夜、完整日期与日历选择校验
 ├── StartupOptions        命令行参数与安全演示开关
 ├── MainWindow            共享控制器、托盘、提醒与状态恢复
 ├── MiniWindow            独立漂浮窗、位置约束与快捷控制

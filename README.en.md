@@ -8,7 +8,7 @@
   A tiny, calm countdown hibernation and shutdown app for Windows, drawn as a fading tidal ring.
 
   [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](../../releases/latest)
-  [![Size](https://img.shields.io/badge/EXE-85%20KB-A6EFCF)](../../releases/latest)
+  [![Size](https://img.shields.io/badge/EXE-100%20KB-A6EFCF)](../../releases/latest)
   [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
   **[Download](../../releases/latest)** · [简体中文](README.md) · [Contributing](CONTRIBUTING.md)
@@ -18,11 +18,13 @@
   <img src="assets/mini-preview.png" width="366" alt="DimTide floating mini countdown with note and controls">
 </div>
 
+[View the expanded calendar interface](assets/calendar-preview.png)
+
 ## Why DimTide?
 
 DimTide replaces the usual timer grid with a quiet, fading tidal ring. The light falls with the remaining time, then turns warm during the final minute—when cancelling should be effortless.
 
-- **Tiny and native**: approximately 85 KB, one EXE, no browser runtime, ads, analytics, or network requests.
+- **Tiny and native**: approximately 100 KB, one EXE, no browser runtime, ads, analytics, or network requests.
 - **Nothing to install**: uses the WPF / .NET Framework 4.x components included with Windows.
 - **Easy to cancel**: final-minute warning, `Esc` shortcut, and tray controls.
 - **Respectful shutdown**: no `/f` switch to force-close other applications.
@@ -31,7 +33,8 @@ DimTide replaces the usual timer grid with a quiet, fading tidal ring. The light
 ## Features
 
 - Countdown to **hibernate** or **shut down**, with in-flight mode switching.
-- Duration or absolute-time scheduling, including overnight, tomorrow, and full dates, up to seven days.
+- Duration or absolute-time scheduling with **today/tomorrow shortcuts and a dark-themed calendar date picker**, up to seven days.
+- Separate hour/minute fields, 24-hour guidance, and specific feedback for past or invalid times.
 - A **244×76 floating mini window** with a tidal ring, countdown, note, and essential controls.
 - An optional intention note shared by the main window, mini window, and tray tooltip.
 - Command-line scheduling and automatic mini-mode startup.
@@ -97,7 +100,7 @@ cd DimTide
 powershell.exe -NoProfile -File .\build.ps1 -Test
 ```
 
-The executable is written to `bin/DimTide.exe`. Twenty unit tests cover deadline arithmetic, rounding, progress bounds, adjustment limits, restoration, power-command arguments, time parsing, CLI validation, and multi-monitor mini-window placement.
+The executable is written to `bin/DimTide.exe`. Twenty-four unit tests cover deadline arithmetic, rounding, progress bounds, adjustment limits, restoration, power-command arguments, time parsing, calendar selection, CLI validation, and multi-monitor mini-window placement.
 
 A UI Automation smoke test is also available:
 
@@ -105,7 +108,7 @@ A UI Automation smoke test is also available:
 powershell.exe -NoProfile -File .\tools\Test-DryRunUi.ps1
 ```
 
-It covers the main countdown, CLI auto-start, mini-window adjustment, expansion, cancellation, and completion. Every launch uses `--dry-run`; the previous local settings are restored afterwards.
+It covers the main countdown, calendar expansion, date/time input, past-time feedback, CLI auto-start, mini-window adjustment, expansion, cancellation, and completion. Every launch uses `--dry-run`; the previous local settings are restored afterwards.
 
 ## Privacy and security
 

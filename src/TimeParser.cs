@@ -95,6 +95,59 @@ namespace DimTide
         }
     }
 
+    public static class AbsoluteSelection
+    {
+        public static bool TryCreate(DateTime? date, string hourText, string minuteText,
+            DateTimeOffset now, out DateTimeOffset due, out string error)
+        {
+            due = DateTimeOffset.MinValue;
+            error = "";
+            if (!date.HasValue)
+            {
+                error = "请选择一个日期";
+                return false;
+            }
+
+            int hour, minute;
+            if (!int.TryParse(hourText, out hour) || !int.TryParse(minuteText, out minute) ||
+                hour < 0 || hour > 23 || minute < 0 || minute > 59)
+            {
+                error = "请输入 0–23 时、0–59 分";
+                return false;
+            }
+
+            DateTime day = date.Value.Date;
+            if (day < now.Date)
+            {
+                error = "这个日期已经过去，请选择今天或之后的日期";
+                return false;
+            }
+            if (day > now.Date.AddDays(7))
+            {
+                error = "最多可设置未来 7 天内的时间";
+                return false;
+            }
+
+            due = new DateTimeOffset(day.Year, day.Month, day.Day,
+                hour, minute, 0, now.Offset);
+            if (due <= now.AddSeconds(1))
+            {
+                error = day == now.Date
+                    ? "今天这个时间已过，可选择明天或调整时分"
+                    : "请选择未来时间";
+                due = DateTimeOffset.MinValue;
+                return false;
+            }
+            if (due > now.Add(CountdownSession.MaximumDuration))
+            {
+                error = "最多可设置未来 7 天内的时间";
+                due = DateTimeOffset.MinValue;
+                return false;
+            }
+            return true;
+        }
+    }
+
     public static class MiniPlacement
     {
         public static void Clamp(double left, double top, double width, double height,

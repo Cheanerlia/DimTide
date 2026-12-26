@@ -28,11 +28,15 @@ internal static class CountdownSessionTests
         Run("命令行拒绝冲突与无效参数", CliRejectsInvalidArguments);
         Run("迷你窗口恢复可见位置", MiniPlacementClampsToScreen);
         Run("迷你窗口支持负坐标显示器", MiniPlacementSupportsMultipleMonitors);
+        Run("日历选择组合具体日期与时间", CalendarSelectionCombinesDateAndTime);
+        Run("日历选择检查时分输入", CalendarSelectionValidatesClockInput);
+        Run("日历选择解释今天时间已过", CalendarSelectionExplainsPastTime);
+        Run("日历选择限制未来七天", CalendarSelectionEnforcesSevenDays);
 
         Console.WriteLine();
         if (failures == 0)
         {
-            Console.WriteLine("全部 20 项测试通过；未执行任何电源命令。");
+            Console.WriteLine("全部 24 项测试通过；未执行任何电源命令。");
             return 0;
         }
 
@@ -243,6 +247,47 @@ internal static class CountdownSessionTests
         MiniPlacement.Clamp(-5000, 5000, 244, 76, -1280, 0, 1280, 1024, out left, out top);
         Equal(-1272.0, left);
         Equal(940.0, top);
+    }
+
+    private static void CalendarSelectionCombinesDateAndTime()
+    {
+        DateTimeOffset now = new DateTimeOffset(2026, 12, 26, 10, 0, 0, TimeSpan.FromHours(8));
+        DateTimeOffset due;
+        string error;
+        Equal(true, AbsoluteSelection.TryCreate(new DateTime(2026, 12, 31),
+            "23", "59", now, out due, out error));
+        Equal(new DateTimeOffset(2026, 12, 31, 23, 59, 0, now.Offset), due);
+        Equal("", error);
+    }
+
+    private static void CalendarSelectionValidatesClockInput()
+    {
+        DateTimeOffset now = new DateTimeOffset(2026, 12, 26, 10, 0, 0, TimeSpan.Zero);
+        DateTimeOffset due;
+        string error;
+        Equal(false, AbsoluteSelection.TryCreate(now.Date, "24", "00", now, out due, out error));
+        Equal(false, AbsoluteSelection.TryCreate(now.Date, "12", "xx", now, out due, out error));
+        Equal(false, AbsoluteSelection.TryCreate(null, "12", "00", now, out due, out error));
+    }
+
+    private static void CalendarSelectionExplainsPastTime()
+    {
+        DateTimeOffset now = new DateTimeOffset(2026, 12, 26, 10, 0, 0, TimeSpan.Zero);
+        DateTimeOffset due;
+        string error;
+        Equal(false, AbsoluteSelection.TryCreate(now.Date, "09", "59", now, out due, out error));
+        if (!error.Contains("明天")) throw new Exception("过去时间提示应引导用户选择明天");
+    }
+
+    private static void CalendarSelectionEnforcesSevenDays()
+    {
+        DateTimeOffset now = new DateTimeOffset(2026, 12, 26, 10, 0, 0, TimeSpan.Zero);
+        DateTimeOffset due;
+        string error;
+        Equal(true, AbsoluteSelection.TryCreate(now.Date.AddDays(7),
+            "10", "00", now, out due, out error));
+        Equal(false, AbsoluteSelection.TryCreate(now.Date.AddDays(8),
+            "10", "00", now, out due, out error));
     }
 
     private static void HibernateArguments()

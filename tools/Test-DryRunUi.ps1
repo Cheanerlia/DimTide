@@ -14,6 +14,7 @@ if (Test-Path $statePath) {
     $stateBackup = [System.IO.File]::ReadAllBytes($statePath)
 }
 $appProcess = $null
+$check = [string][char]0x2713
 
 function Find-ById($window, [string]$id) {
     $condition = New-Object System.Windows.Automation.PropertyCondition(
@@ -61,8 +62,12 @@ try {
     $seconds = Find-ById $window 'SecondsInput'
     $action = Find-ById $window 'ActionButton'
     $status = Find-ById $window 'StatusText'
+    $author = Find-ById $window 'AuthorText'
     if (-not $hours -or -not $minutes -or -not $seconds -or -not $action -or -not $status) {
         throw 'Required main-window controls were not found.'
+    }
+    if (-not $author -or $author.Current.Name -ne 'by Cheanerlia') {
+        throw 'The Cheanerlia author credit was not found.'
     }
     $hours.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('0')
     $minutes.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('0')
@@ -84,6 +89,94 @@ try {
     if ([long]$state.dueUtcTicks -ne 0) {
         throw 'The persisted deadline was not cleared.'
     }
+
+    # Power and schedule selectors expose a visible check mark and contextual hint.
+    Invoke-Control $window 'ShutdownButton'
+    Start-Sleep -Milliseconds 300
+    $shutdownButton = Find-ById $window 'ShutdownButton'
+    $hibernateButton = Find-ById $window 'HibernateButton'
+    $modeHint = Find-ById $window 'ModeHint'
+    $shutdownHint = $modeHint.Current.Name
+    if ($shutdownButton.Current.Name.IndexOf($check) -lt 0 -or
+        $hibernateButton.Current.Name.IndexOf($check) -ge 0 -or
+        [string]::IsNullOrWhiteSpace($shutdownHint)) {
+        throw 'The shutdown selection did not update its check mark and hint.'
+    }
+    Invoke-Control $window 'HibernateButton'
+    Start-Sleep -Milliseconds 300
+    if ($hibernateButton.Current.Name.IndexOf($check) -lt 0 -or
+        $shutdownButton.Current.Name.IndexOf($check) -ge 0 -or
+        $modeHint.Current.Name -eq $shutdownHint) {
+        throw 'The hibernate selection did not update its check mark and hint.'
+    }
+    Write-Output '[PASS] Power selection check marks and contextual hints.'
+
+    # Calendar editor: past-time feedback, tomorrow shortcut and absolute start/cancel.
+    Invoke-Control $window 'AbsoluteModeButton'
+    Start-Sleep -Milliseconds 300
+    $absoluteButton = Find-ById $window 'AbsoluteModeButton'
+    $durationButton = Find-ById $window 'DurationModeButton'
+    $scheduleHint = Find-ById $window 'ScheduleHint'
+    $absoluteHint = $scheduleHint.Current.Name
+    if ($absoluteButton.Current.Name.IndexOf($check) -lt 0 -or
+        $durationButton.Current.Name.IndexOf($check) -ge 0 -or
+        [string]::IsNullOrWhiteSpace($absoluteHint)) {
+        throw 'The absolute schedule selection did not update its check mark and hint.'
+    }
+    $datePicker = Find-ById $window 'AbsoluteDatePicker'
+    $absoluteHour = Find-ById $window 'AbsoluteHourInput'
+    $absoluteMinute = Find-ById $window 'AbsoluteMinuteInput'
+    if (-not $datePicker -or -not $absoluteHour -or -not $absoluteMinute) {
+        throw 'The calendar date and time controls were not found.'
+    }
+    Invoke-Control $window 'TodayButton'
+    $absoluteHour.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('00')
+    $absoluteMinute.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('00')
+    Start-Sleep -Milliseconds 400
+    if ($time.Current.Name -ne '--:--') {
+        throw 'A past time today was not rejected in the preview.'
+    }
+    Invoke-Control $window 'TomorrowButton'
+    $absoluteHour.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('23')
+    $absoluteMinute.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('58')
+    Start-Sleep -Milliseconds 400
+    if ($time.Current.Name -ne '23:58') {
+        throw 'Tomorrow and clock input did not update the absolute preview.'
+    }
+    $datePicker.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    Start-Sleep -Milliseconds 400
+    $calendarProcessCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $appProcess.Id)
+    $dayClassCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ClassNameProperty, 'CalendarDayButton')
+    $dayCondition = New-Object System.Windows.Automation.AndCondition(
+        $calendarProcessCondition, $dayClassCondition)
+    $calendarDays = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+        [System.Windows.Automation.TreeScope]::Descendants, $dayCondition)
+    $selectedDay = $null
+    foreach ($day in $calendarDays) {
+        if ($day.Current.IsEnabled) { $selectedDay = $day; break }
+    }
+    if (-not $selectedDay) { throw 'No selectable calendar day was found.' }
+    $selectedDay.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Milliseconds 400
+    Invoke-Control $window 'ActionButton'
+    Start-Sleep -Milliseconds 500
+    $state = Get-Content $statePath -Raw | ConvertFrom-Json
+    if ([long]$state.dueUtcTicks -le 0) {
+        throw 'The calendar-based absolute session did not start.'
+    }
+    Invoke-Control $window 'ActionButton'
+    Start-Sleep -Milliseconds 400
+    Invoke-Control $window 'DurationModeButton'
+    Start-Sleep -Milliseconds 300
+    if ($durationButton.Current.Name.IndexOf($check) -lt 0 -or
+        $absoluteButton.Current.Name.IndexOf($check) -ge 0 -or
+        $scheduleHint.Current.Name -eq $absoluteHint) {
+        throw 'The duration schedule selection did not update its check mark and hint.'
+    }
+    Write-Output '[PASS] Schedule selection check marks and contextual hints.'
+    Write-Output '[PASS] Calendar date, time input, past-time feedback, start and cancel.'
     Write-Output '[PASS] Main-window dry-run completed.'
     Close-App
 

@@ -15,6 +15,8 @@ public static class DimTideCaptureNative
     public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
     [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    public static extern bool SetCursorPos(int x, int y);
 }
 '@
 
@@ -48,7 +50,7 @@ function Wait-Window([int]$processId, [string]$automationId) {
     throw ('Window did not appear: ' + $automationId)
 }
 
-function Capture-Window($window, [string]$target) {
+function Capture-Window($window, [string]$target, [switch]$FromScreen) {
     $handle = [IntPtr]$window.Current.NativeWindowHandle
     $rect = New-Object DimTideCaptureNative+RECT
     [DimTideCaptureNative]::GetWindowRect($handle, [ref]$rect) | Out-Null
@@ -58,7 +60,10 @@ function Capture-Window($window, [string]$target) {
     $bitmap = New-Object System.Drawing.Bitmap $width, $height
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     $hdc = $graphics.GetHdc()
-    $printed = [DimTideCaptureNative]::PrintWindow($handle, $hdc, 2)
+    $printed = $false
+    if (-not $FromScreen) {
+        $printed = [DimTideCaptureNative]::PrintWindow($handle, $hdc, 2)
+    }
     $graphics.ReleaseHdc($hdc)
     if (-not $printed) {
         $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
@@ -70,10 +75,25 @@ function Capture-Window($window, [string]$target) {
 }
 
 try {
-    $process = Start-Process -FilePath $exe -ArgumentList '--dry-run' -PassThru
+    $previewDue = [DateTime]::Now.AddDays(2).Date.AddHours(23).AddMinutes(30)
+    $mainArguments = '--dry-run --at "' + $previewDue.ToString('yyyy-MM-dd HH:mm') + '"'
+    $process = Start-Process -FilePath $exe -ArgumentList $mainArguments -PassThru
     $main = Wait-Window $process.Id 'MainWindow'
     Start-Sleep -Seconds 1
     Capture-Window $main (Join-Path $root 'assets\preview.png')
+
+    $dateCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'AbsoluteDatePicker')
+    $datePicker = $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $dateCondition)
+    if (-not $datePicker) { throw 'Absolute date picker was not found.' }
+    $datePicker.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    Start-Sleep -Seconds 1
+    $mainBounds = $main.Current.BoundingRectangle
+    [DimTideCaptureNative]::SetCursorPos([int]$mainBounds.Left + 30, [int]$mainBounds.Top + 30) | Out-Null
+    Start-Sleep -Seconds 1
+    Capture-Window $main (Join-Path $root 'assets\calendar-preview.png') -FromScreen
+    $datePicker.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
+    Start-Sleep -Milliseconds 300
     $process.CloseMainWindow() | Out-Null
     if (-not $process.WaitForExit(5000)) {
         Stop-Process -Id $process.Id -ErrorAction SilentlyContinue
@@ -85,6 +105,15 @@ try {
     $mini = Wait-Window $process.Id 'MiniWindow'
     Start-Sleep -Seconds 1
     Capture-Window $mini (Join-Path $root 'assets\mini-preview.png')
+
+    $expandCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'MiniExpandButton')
+    $expand = $mini.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $expandCondition)
+    if (-not $expand) { throw 'Mini expand button was not found.' }
+    $expand.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $main = Wait-Window $process.Id 'MainWindow'
+    Start-Sleep -Milliseconds 500
+    Capture-Window $main (Join-Path $root 'assets\running-preview.png')
 }
 finally {
     if ($process -and -not $process.HasExited) {
